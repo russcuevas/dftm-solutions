@@ -48,6 +48,18 @@
             font-weight: 700;
         }
 
+        .is-confirmed-duplicate {
+            border-left: 4px solid #2563EB !important;
+            background-color: #F8FAFC !important;
+        }
+
+        .is-confirmed-duplicate .row-sn {
+            border-color: #2563EB !important;
+            background-color: #EFF6FF !important;
+            color: #1D4ED8 !important;
+            font-weight: 700;
+        }
+
         .btn-inspect-dup {
             background: #FEE2E2;
             color: #DC2626;
@@ -112,6 +124,7 @@
     <form action="{{ route('admin.incoming.update', $transmittal->id) }}" method="POST" id="editIncomingForm">
         @csrf
         @method('PUT')
+        <input type="hidden" name="items_json" id="itemsJsonInput" value="">
 
         <div class="card">
             <div class="card-header">
@@ -125,10 +138,33 @@
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: 7px; background: #F8FAFC; padding: 4px 10px; border-radius: 8px; border: 1.5px solid #CBD5E1;">
+                        <i class="bi bi-person-badge-fill" style="color: var(--dftm-accent); font-size: 1rem;"></i>
+                        <span style="font-size: 0.76rem; font-weight: 800; color: var(--dftm-navy); text-transform: uppercase;">Scanning As:</span>
+                        <select id="activeEncoderSelect" class="form-select form-select-sm" style="font-weight: 700; width: auto; min-width: 140px; padding: 3px 24px 3px 8px; font-size: 0.82rem; height: 30px;">
+                            @if(isset($encoders) && $encoders->count() > 0)
+                                @foreach($encoders as $enc)
+                                    <option value="{{ $enc->id }}" data-name="{{ $enc->name }}" {{ (auth()->id() == $enc->id) ? 'selected' : '' }}>
+                                        {{ $enc->name }} ({{ strtoupper($enc->role) }})
+                                    </option>
+                                @endforeach
+                            @else
+                                <option value="{{ auth()->id() }}" data-name="{{ auth()->user()->name }}" selected>
+                                    {{ auth()->user()->name }}
+                                </option>
+                            @endif
+                        </select>
+                    </div>
                     <span class="badge badge-stock" id="liveUnitsBadge" style="font-size: 0.92rem; padding: 7px 16px;">
                         <i class="bi bi-cpu"></i> <span id="totalUnitsCount">{{ $transmittal->total_quantity }}</span> Units
                         Scanned
                     </span>
+                    <button type="button" id="btnAudioToggle" class="btn btn-outline btn-sm" style="font-weight: 700; border-color: #CBD5E1;">
+                        <i class="bi bi-volume-up-fill" id="audioIcon"></i> Sound: ON
+                    </button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btnHeaderSave" style="font-weight: 700; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <i class="bi bi-save-fill"></i> Save Changes
+                    </button>
                     <a href="{{ route('admin.incoming.print', $transmittal->id) }}" target="_blank"
                         class="btn btn-outline btn-sm">
                         <i class="bi bi-printer"></i> Print Report
@@ -293,12 +329,13 @@
 
                     <!-- Column Headers -->
                     <div
-                        style="display: grid; grid-template-columns: 40px 2fr 2fr 1.2fr 1.2fr 30px 40px; gap: 8px; padding: 10px 12px; font-size: 0.74rem; font-weight: 800; color: var(--dftm-navy); text-transform: uppercase; background: #F1F5F9; border-radius: 6px 6px 0 0; align-items: center;">
+                        style="display: grid; grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px; padding: 10px 12px; font-size: 0.74rem; font-weight: 800; color: var(--dftm-navy); text-transform: uppercase; background: #F1F5F9; border-radius: 6px 6px 0 0; align-items: center;">
                         <div style="text-align: center;">NO.</div>
                         <div>Serial Number (Scan Barcode)</div>
                         <div>MAC Address</div>
                         <div>Model</div>
                         <div>Brand</div>
+                        <div style="text-align: center;">Encoder</div>
                         <div style="text-align: center;"></div>
                         <div style="text-align: center;">Action</div>
                     </div>
@@ -306,8 +343,9 @@
                     <div id="subtableRows">
                         @forelse($transmittal->items as $item)
                             <div class="subtable-row" data-item-id="{{ $item->id }}"
-                                style="grid-template-columns: 40px 2fr 2fr 1.2fr 1.2fr 30px 40px; gap: 8px;">
+                                style="grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px;">
                                 <input type="hidden" name="item_id[]" class="row-item-id" value="{{ $item->id }}">
+                                <input type="hidden" name="row_encoded_by[]" class="row-encoded-by" value="{{ $item->encoded_by ?? auth()->id() }}">
                                 <div class="subtable-row-num">{{ $loop->iteration }}</div>
                                 <div>
                                     <input type="text" name="serial_number[]" class="form-control mono row-sn"
@@ -325,6 +363,11 @@
                                     <input type="text" name="row_brand[]" list="brandSuggestions" class="form-control row-brand"
                                         value="{{ $item->brand ?: $transmittal->brand }}" placeholder="Brand">
                                 </div>
+                                <div style="display: flex; align-items: center; justify-content: center;">
+                                    <span class="badge" style="background: #F1F5F9; color: #334155; font-size: 0.72rem; font-weight: 700; border: 1px solid #E2E8F0; width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; text-align: center;" title="Encoded by {{ $item->encoder ? $item->encoder->name : (auth()->user()->name ?? 'Staff') }}">
+                                        <i class="bi bi-person"></i> <span class="row-encoder-name">{{ $item->encoder ? $item->encoder->name : (auth()->user()->name ?? 'Staff') }}</span>
+                                    </span>
+                                </div>
                                 <div class="row-status-indicator"
                                     style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;">
                                     @if ($item->serial_number)
@@ -340,8 +383,9 @@
                             </div>
                         @empty
                             <div class="subtable-row"
-                                style="grid-template-columns: 40px 2fr 2fr 1.2fr 1.2fr 30px 40px; gap: 8px;">
+                                style="grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px;">
                                 <input type="hidden" name="item_id[]" class="row-item-id" value="">
+                                <input type="hidden" name="row_encoded_by[]" class="row-encoded-by" value="{{ auth()->id() }}">
                                 <div class="subtable-row-num">1</div>
                                 <div><input type="text" name="serial_number[]" class="form-control mono row-sn"
                                         placeholder="Scan Serial Number"></div>
@@ -352,6 +396,22 @@
                                 </div>
                                 <div><input type="text" name="row_brand[]" list="brandSuggestions" class="form-control row-brand"
                                         value="{{ $transmittal->brand }}" placeholder="Brand">
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: center;">
+                                    <span class="badge" style="background: #F1F5F9; color: #334155; font-size: 0.72rem; font-weight: 700; border: 1px solid #E2E8F0; width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; text-align: center;" title="Encoded by {{ auth()->user()->name ?? 'Staff' }}">
+                                        <i class="bi bi-person"></i> <span class="row-encoder-name">{{ auth()->user()->name ?? 'Staff' }}</span>
+                                    </span>
+                                </div>
+                                <div class="row-status-indicator"
+                                    style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;">
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: center;">
+                                    <button type="button" class="btn btn-outline btn-icon btn-remove-row"
+                                        style="color: #DC2626;">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
                                 </div>
                                 <div class="row-status-indicator"
                                     style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;">
@@ -454,6 +514,7 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const checkDuplicateUrl = '{{ route('admin.incoming.checkDuplicate') }}';
             const searchSerialUrl = '{{ route('admin.incoming.searchSerial') }}';
             const updateModelAllUrl = '{{ route('admin.incoming.updateModelAll', $transmittal->id) }}';
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
@@ -473,6 +534,72 @@
             const headerBrandInput = document.getElementById('headerBrandInput');
             const headerModelInput = document.getElementById('headerModelInput');
             const editIncomingForm = document.getElementById('editIncomingForm');
+
+            // --- WEB AUDIO SYNTHESIZER FOR SCANNER ---
+            let soundEnabled = localStorage.getItem('incoming_sound_enabled') !== 'false';
+            const btnAudioToggle = document.getElementById('btnAudioToggle');
+            const audioCtx = (window.AudioContext || window.webkitAudioContext) ? new(window.AudioContext || window.webkitAudioContext)() : null;
+
+            function updateAudioButtonUI() {
+                if (!btnAudioToggle) return;
+                if (soundEnabled) {
+                    btnAudioToggle.innerHTML = '<i class="bi bi-volume-up-fill" id="audioIcon"></i> Sound: ON';
+                    btnAudioToggle.style.color = '#059669';
+                    btnAudioToggle.style.borderColor = '#A7F3D0';
+                    btnAudioToggle.style.background = '#ECFDF5';
+                } else {
+                    btnAudioToggle.innerHTML = '<i class="bi bi-volume-mute-fill" id="audioIcon"></i> Sound: OFF';
+                    btnAudioToggle.style.color = '#64748B';
+                    btnAudioToggle.style.borderColor = '#CBD5E1';
+                    btnAudioToggle.style.background = '#F8FAFC';
+                }
+            }
+            updateAudioButtonUI();
+
+            if (btnAudioToggle) {
+                btnAudioToggle.addEventListener('click', function() {
+                    soundEnabled = !soundEnabled;
+                    localStorage.setItem('incoming_sound_enabled', soundEnabled);
+                    updateAudioButtonUI();
+                    if (soundEnabled) soundSuccess();
+                });
+            }
+
+            function playTone(freq, type, duration, delay = 0) {
+                if (!soundEnabled || !audioCtx) return;
+                try {
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                    setTimeout(() => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = type;
+                        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start();
+                        osc.stop(audioCtx.currentTime + duration);
+                    }, delay);
+                } catch (e) {
+                    console.warn(e);
+                }
+            }
+
+            function soundSuccess() {
+                playTone(880, 'sine', 0.08, 0);
+                playTone(1320, 'sine', 0.12, 60);
+            }
+
+            function soundDuplicate() {
+                playTone(440, 'triangle', 0.15, 0);
+                playTone(440, 'triangle', 0.15, 120);
+                playTone(330, 'triangle', 0.22, 240);
+            }
+
+            function soundError() {
+                playTone(220, 'sawtooth', 0.25, 0);
+            }
 
             // --- MODEL FOLDERS SYSTEM ---
             const knownModels = new Set();
@@ -799,14 +926,18 @@
                 if (rowsToAdd > 0) {
                     const currentRowsCount = container.querySelectorAll('.subtable-row').length;
                     const fragment = document.createDocumentFragment();
+                    const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                    const activeEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+                    const activeEncName = activeEncoderSelect?.options[activeEncoderSelect.selectedIndex]?.getAttribute('data-name') || '{{ auth()->user()->name }}';
 
                     for (let i = 0; i < rowsToAdd; i++) {
                         const rowDiv = document.createElement('div');
                         rowDiv.className = 'subtable-row';
-                        rowDiv.style.cssText = 'grid-template-columns: 40px 2fr 2fr 1.2fr 1.2fr 30px 40px; gap: 8px;';
+                        rowDiv.style.cssText = 'grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px;';
 
                         rowDiv.innerHTML = `
                             <input type="hidden" name="item_id[]" class="row-item-id" value="">
+                            <input type="hidden" name="row_encoded_by[]" class="row-encoded-by" value="${activeEncId}">
                             <div class="subtable-row-num">${currentRowsCount + i + 1}</div>
                             <div>
                                 <input type="text" name="serial_number[]" class="form-control mono row-sn" placeholder="Scan Serial Number">
@@ -819,6 +950,11 @@
                             </div>
                             <div>
                                 <input type="text" name="row_brand[]" list="brandSuggestions" class="form-control row-brand" value="${escapeHtml(cleanBrand)}" placeholder="Brand">
+                            </div>
+                            <div style="display: flex; align-items: center; justify-content: center;">
+                                <span class="badge" style="background: #F1F5F9; color: #334155; font-size: 0.72rem; font-weight: 700; border: 1px solid #E2E8F0; width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; text-align: center;" title="Encoded by ${escapeHtml(activeEncName)}">
+                                    <i class="bi bi-person"></i> <span class="row-encoder-name">${escapeHtml(activeEncName)}</span>
+                                </span>
                             </div>
                             <div class="row-status-indicator" style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;"></div>
                             <div style="display: flex; align-items: center; justify-content: center;">
@@ -973,12 +1109,96 @@
                 }
             });
 
-            // Ensure all rows are unhidden on form submit so all items are sent
+            // Ensure all rows are gathered into JSON on form submit to prevent PHP max_input_vars truncation
+            let isSubmitting = false;
             if (editIncomingForm) {
-                editIncomingForm.addEventListener('submit', function() {
-                    container.querySelectorAll('.subtable-row').forEach(r => {
-                        r.style.display = 'grid';
+                editIncomingForm.addEventListener('submit', function(e) {
+                    if (isSubmitting) return;
+
+                    const rows = container.querySelectorAll('.subtable-row');
+                    const itemsData = [];
+                    let unconfirmedDupCount = 0;
+                    const currentActiveEncId = document.getElementById('activeEncoderSelect')?.value || '{{ auth()->id() }}';
+
+                    rows.forEach((r, idx) => {
+                        const itemId = r.querySelector('.row-item-id')?.value || null;
+                        const sn = r.querySelector('.row-sn')?.value.trim() || null;
+                        const mac = r.querySelector('.row-mac')?.value.trim() || null;
+                        const model = r.querySelector('.row-model')?.value.trim() || null;
+                        const brand = r.querySelector('.row-brand')?.value.trim() || null;
+                        const encBy = r.querySelector('.row-encoded-by')?.value || currentActiveEncId;
+                        const isConfirmedDup = r.classList.contains('is-confirmed-duplicate');
+
+                        if (r.classList.contains('row-duplicate') && !isConfirmedDup) {
+                            unconfirmedDupCount++;
+                        }
+
+                        if (itemId || sn || mac) {
+                            itemsData.push({
+                                id: itemId,
+                                item_no: idx + 1,
+                                serial_number: sn,
+                                mac_address: mac,
+                                model: model,
+                                brand: brand,
+                                encoded_by: encBy,
+                                is_allowed_duplicate: isConfirmedDup
+                            });
+                        }
                     });
+
+                    if (unconfirmedDupCount > 0) {
+                        e.preventDefault();
+                        soundDuplicate();
+                        Swal.fire({
+                            icon: 'warning',
+                            title: '<span style="color: #DC2626; font-weight: 800;"><i class="bi bi-exclamation-triangle-fill"></i> May Duplicate Serials!</span>',
+                            html: `
+                                <div style="text-align: left; font-size: 0.9rem;">
+                                    May <strong>${unconfirmedDupCount}</strong> row(s) na minarkahang duplicate na hindi pa nakukumpirma.<br><br>
+                                    Nais mo bang <strong>i-save pa rin ang mga ito bilang Return/Re-entry Units</strong>, o suriin muna ang listahan?
+                                </div>
+                            `,
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonText: '<i class="bi bi-check2-circle"></i> I-save pa rin Lahat (Allow All)',
+                            denyButtonText: '<i class="bi bi-pencil"></i> Suriin / Ayusin (Review)',
+                            cancelButtonText: 'Kanselahin',
+                            confirmButtonColor: '#2563EB',
+                            denyButtonColor: '#DC2626'
+                        }).then(res => {
+                            if (res.isConfirmed) {
+                                isSubmitting = true;
+                                itemsData.forEach(it => it.is_allowed_duplicate = true);
+                                document.getElementById('itemsJsonInput').value = JSON.stringify(itemsData);
+                                rows.forEach(r => r.style.display = 'grid');
+                                showSavingIndicator(itemsData.length);
+                                editIncomingForm.submit();
+                            }
+                        });
+                        return;
+                    }
+
+                    isSubmitting = true;
+                    // Unhide all rows
+                    rows.forEach(r => r.style.display = 'grid');
+
+                    // Store clean JSON array (completely immune to PHP max_input_vars limit)
+                    document.getElementById('itemsJsonInput').value = JSON.stringify(itemsData);
+                    showSavingIndicator(itemsData.length);
+                });
+            }
+
+            function showSavingIndicator(count) {
+                Swal.fire({
+                    title: 'Saving Changes...',
+                    html: `Sine-save ang <strong>${count}</strong> units sa transmittal database.<br><small style="color: #64748B;">Pakiantay sandali habang ina-update ang records...</small>`,
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    showConfirmButton: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
                 });
             }
 
@@ -1010,10 +1230,15 @@
                     const statusIndicator = r.querySelector('.row-status-indicator');
                     const sn = snInput?.value.trim();
 
-                    if (sn && serialMap[sn] > 1) {
+                    if (r.classList.contains('is-confirmed-duplicate')) {
+                        r.classList.remove('row-duplicate');
+                        if (statusIndicator) {
+                            statusIndicator.innerHTML = '<span class="badge" style="font-size: 0.65rem; background: #2563EB; color: #FFF; padding: 2px 5px;" title="Confirmed Return/Re-entry Unit">RETURN</span>';
+                        }
+                    } else if (sn && serialMap[sn] > 1) {
                         r.classList.add('row-duplicate');
                         if (statusIndicator) {
-                            statusIndicator.innerHTML = '<span class="badge badge-ber" style="font-size: 0.65rem; padding: 2px 5px;" title="Duplicate serial in this form">DUP</span>';
+                            statusIndicator.innerHTML = '<span class="badge badge-ber" style="font-size: 0.65rem; padding: 2px 5px;" title="Duplicate serial on this page">DUP</span>';
                         }
                     } else {
                         r.classList.remove('row-duplicate');
@@ -1040,7 +1265,7 @@
             function createBlankRowElement(itemNo) {
                 const rowDiv = document.createElement('div');
                 rowDiv.className = 'subtable-row';
-                rowDiv.style.cssText = 'grid-template-columns: 40px 2fr 2fr 1.2fr 1.2fr 30px 40px; gap: 8px;';
+                rowDiv.style.cssText = 'grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px;';
 
                 let brandVal = headerBrandInput?.value || '{{ $transmittal->brand }}';
                 if (activeModelFilter) {
@@ -1058,8 +1283,13 @@
                     ? activeModelFilter
                     : (headerModelInput?.value || '{{ $transmittal->model }}');
 
+                const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                const activeEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+                const activeEncName = activeEncoderSelect?.options[activeEncoderSelect.selectedIndex]?.getAttribute('data-name') || '{{ auth()->user()->name }}';
+
                 rowDiv.innerHTML = `
                     <input type="hidden" name="item_id[]" class="row-item-id" value="">
+                    <input type="hidden" name="row_encoded_by[]" class="row-encoded-by" value="${activeEncId}">
                     <div class="subtable-row-num">${itemNo}</div>
                     <div>
                         <input type="text" name="serial_number[]" class="form-control mono row-sn" placeholder="Scan Serial Number">
@@ -1072,6 +1302,11 @@
                     </div>
                     <div>
                         <input type="text" name="row_brand[]" list="brandSuggestions" class="form-control row-brand" value="${escapeHtml(brandVal)}" placeholder="Brand">
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: center;">
+                        <span class="badge" style="background: #F1F5F9; color: #334155; font-size: 0.72rem; font-weight: 700; border: 1px solid #E2E8F0; width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; text-align: center;" title="Encoded by ${escapeHtml(activeEncName)}">
+                            <i class="bi bi-person"></i> <span class="row-encoder-name">${escapeHtml(activeEncName)}</span>
+                        </span>
                     </div>
                     <div class="row-status-indicator" style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;"></div>
                     <div style="display: flex; align-items: center; justify-content: center;">
@@ -1138,25 +1373,244 @@
                 const statusIndicator = row.querySelector('.row-status-indicator');
                 const delBtn = row.querySelector('.btn-remove-row');
 
-                function updateStatus() {
-                    const hasSn = snInput && snInput.value.trim().length > 0;
-                    if (statusIndicator) {
-                        statusIndicator.innerHTML = hasSn ?
-                            '<i class="bi bi-check-lg" style="color: #10B981; font-weight: 800;"></i>' : '';
+                let isChecking = false;
+
+                function checkAndHandleDuplicate(autoAdvance = true) {
+                    const sn = snInput?.value.trim();
+                    if (!sn) {
+                        row._lastCheckedSn = '';
+                        row.classList.remove('row-duplicate');
+                        row.classList.remove('is-confirmed-duplicate');
+                        if (statusIndicator) statusIndicator.innerHTML = '';
+                        updateRowNumbersAndCount();
+                        return;
                     }
-                    updateRowNumbersAndCount();
-                }
 
-                if (snInput) {
-                    snInput.addEventListener('input', updateStatus);
+                    if (row._lastCheckedSn === sn && !row.classList.contains('row-duplicate')) {
+                        if (autoAdvance) {
+                            if (macInput) {
+                                macInput.focus();
+                                macInput.select();
+                            } else {
+                                moveToNextRowOrAddNew(row);
+                            }
+                        }
+                        return;
+                    }
 
-                    snInput.addEventListener('keydown', function(e) {
-                        if (e.key === 'Enter' || e.keyCode === 13) {
-                            e.preventDefault();
-                            e.stopPropagation();
+                    // 1. Check in-page duplicate
+                    let foundInPageRow = null;
+                    let foundInPageNum = null;
+                    container.querySelectorAll('.subtable-row').forEach(otherRow => {
+                        if (otherRow === row) return;
+                        const otherSn = otherRow.querySelector('.row-sn')?.value.trim();
+                        if (otherSn && otherSn.toUpperCase() === sn.toUpperCase()) {
+                            foundInPageRow = otherRow;
+                            foundInPageNum = otherRow.querySelector('.subtable-row-num')?.textContent.trim() || 'ibang';
+                        }
+                    });
 
-                            updateStatus();
+                    if (foundInPageRow) {
+                        soundDuplicate();
+                        row.classList.add('row-duplicate');
+                        if (statusIndicator) {
+                            statusIndicator.innerHTML = '<span class="badge badge-ber" style="font-size: 0.65rem; padding: 2px 5px;" title="Duplicate serial on this page">DUP</span>';
+                        }
+                        updateRowNumbersAndCount();
 
+                        Swal.fire({
+                            icon: 'warning',
+                            title: '<span style="color: #DC2626; font-weight: 800;"><i class="bi bi-exclamation-triangle-fill"></i> DUPLICATE SCAN!</span>',
+                            html: `
+                                <div style="text-align: left; font-size: 0.9rem;">
+                                    <p>Ang Serial Number na <strong>${escapeHtml(sn)}</strong> ay na-scan na sa <span style="background: #FEF2F2; color: #DC2626; font-weight: 800; padding: 2px 8px; border-radius: 4px;">Row #${foundInPageNum}</span> sa kasalukuyang transmittal!</p>
+                                    <div style="background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 6px; padding: 10px; margin-top: 10px; font-size: 0.82rem; color: #92400E;">
+                                        <i class="bi bi-info-circle-fill"></i> Pindutin ang <strong>Burahin</strong> upang mag-scan ng ibang serial, o <strong>Payagan pa rin</strong> kung ito ay sadyang duplicate.
+                                    </div>
+                                </div>
+                            `,
+                            showCancelButton: true,
+                            confirmButtonText: '<i class="bi bi-trash"></i> Burahin ang Scan (Clear)',
+                            confirmButtonColor: '#DC2626',
+                            cancelButtonText: '<i class="bi bi-check2-circle"></i> Payagan pa rin (Allow Duplicate)',
+                            cancelButtonColor: '#4B5563',
+                            allowOutsideClick: false
+                        }).then(res => {
+                            if (res.isConfirmed) {
+                                snInput.value = '';
+                                row._lastCheckedSn = '';
+                                row.classList.remove('row-duplicate');
+                                row.classList.remove('is-confirmed-duplicate');
+                                if (statusIndicator) statusIndicator.innerHTML = '';
+                                snInput.focus();
+                                snInput.select();
+                                updateRowNumbersAndCount();
+                            } else {
+                                row._lastCheckedSn = sn;
+                                row.classList.remove('row-duplicate');
+                                row.classList.add('is-confirmed-duplicate');
+                                if (statusIndicator) {
+                                    statusIndicator.innerHTML = '<span class="badge" style="font-size: 0.65rem; background: #F59E0B; color: #FFF; padding: 2px 5px;" title="Duplicate unit allowed">DUP ALLOWED</span>';
+                                }
+                                updateRowNumbersAndCount();
+                                if (autoAdvance) {
+                                    if (macInput) {
+                                        macInput.focus();
+                                        macInput.select();
+                                    } else {
+                                        moveToNextRowOrAddNew(row);
+                                    }
+                                }
+                            }
+                        });
+                        return;
+                    }
+
+                    // 2. Check Database duplicate
+                    const currentItemId = row.querySelector('.row-item-id')?.value || null;
+                    if (isChecking) return;
+                    isChecking = true;
+
+                    fetch(checkDuplicateUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            serial_number: sn,
+                            exclude_id: currentItemId
+                        })
+                    })
+                    .then(r => r.json())
+                    .then(data => {
+                        isChecking = false;
+                        if (data.exists && data.item) {
+                            soundDuplicate();
+                            row.classList.add('row-duplicate');
+                            if (statusIndicator) {
+                                statusIndicator.innerHTML = '<span class="badge badge-ber" style="font-size: 0.65rem; padding: 2px 5px;" title="Existing in database">EXISTING</span>';
+                            }
+                            updateRowNumbersAndCount();
+
+                            let occurrencesHtml = '';
+                            if (data.all_occurrences && data.all_occurrences.length > 0) {
+                                occurrencesHtml = `
+                                    <div style="max-height: 140px; overflow-y: auto; margin-top: 8px; border: 1px solid #E2E8F0; border-radius: 6px;">
+                                        <table style="width: 100%; font-size: 0.78rem; text-align: left; border-collapse: collapse;">
+                                            <thead style="background: #F1F5F9; color: #475569;">
+                                                <tr>
+                                                    <th style="padding: 4px 8px;">Transmittal</th>
+                                                    <th style="padding: 4px 8px;">Batch</th>
+                                                    <th style="padding: 4px 8px;">Status</th>
+                                                    <th style="padding: 4px 8px;">Date</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                ${data.all_occurrences.map(o => `
+                                                    <tr style="border-top: 1px solid #E2E8F0;">
+                                                        <td style="padding: 4px 8px; font-weight: 700;">${escapeHtml(o.transmittal_no)}</td>
+                                                        <td style="padding: 4px 8px;">${escapeHtml(o.batch_no)}</td>
+                                                        <td style="padding: 4px 8px;">${escapeHtml(o.repair_status || o.stock_status)}</td>
+                                                        <td style="padding: 4px 8px;">${escapeHtml(o.date || '-')}</td>
+                                                    </tr>
+                                                `).join('')}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                `;
+                            }
+
+                            Swal.fire({
+                                icon: 'warning',
+                                title: '<span style="color: #DC2626; font-weight: 800;"><i class="bi bi-exclamation-triangle-fill"></i> EXISTING RECORD DETECTED!</span>',
+                                html: `
+                                    <div style="text-align: left; font-size: 0.88rem;">
+                                        <div style="background: #FEF2F2; border: 1px solid #F87171; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px;">
+                                            <div style="font-weight: 800; color: #991B1B; font-size: 0.95rem;">Serial Number: <span class="mono">${escapeHtml(sn)}</span></div>
+                                            <div style="color: #7F1D1D; font-size: 0.82rem; margin-top: 4px;">
+                                                Existing na sa system sa ilalim ng <strong>Transmittal: ${escapeHtml(data.item.transmittal_no)}</strong> (${escapeHtml(data.item.company_name || 'N/A')}).
+                                            </div>
+                                        </div>
+                                        <div style="font-size: 0.8rem; color: #475569; margin-bottom: 4px;"><strong>Kasaysayan sa System (${data.count} record):</strong></div>
+                                        ${occurrencesHtml}
+                                        <div style="background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 8px 10px; margin-top: 10px; font-size: 0.8rem; color: #1E40AF;">
+                                            <i class="bi bi-info-circle-fill"></i> Kung ito ay <strong>Return Unit / Ikalawang Repair</strong>, pindutin ang <strong>"Payagan (Return Unit)"</strong> upang mai-save ito sa kasalukuyang transmittal.
+                                        </div>
+                                    </div>
+                                `,
+                                showCancelButton: true,
+                                confirmButtonText: '<i class="bi bi-trash"></i> Burahin ang Scan (Clear)',
+                                confirmButtonColor: '#DC2626',
+                                cancelButtonText: '<i class="bi bi-arrow-repeat"></i> Payagan (Return Unit)',
+                                cancelButtonColor: '#2563EB',
+                                allowOutsideClick: false
+                            }).then(res => {
+                                if (res.isConfirmed) {
+                                    snInput.value = '';
+                                    row._lastCheckedSn = '';
+                                    row.classList.remove('row-duplicate');
+                                    row.classList.remove('is-confirmed-duplicate');
+                                    if (statusIndicator) statusIndicator.innerHTML = '';
+                                    snInput.focus();
+                                    snInput.select();
+                                    updateRowNumbersAndCount();
+                                } else {
+                                    row._lastCheckedSn = sn;
+                                    row.classList.remove('row-duplicate');
+                                    row.classList.add('is-confirmed-duplicate');
+                                    if (statusIndicator) {
+                                        statusIndicator.innerHTML = '<span class="badge" style="font-size: 0.65rem; background: #2563EB; color: #FFF; padding: 2px 5px;" title="Return unit / Re-entry confirmed">RETURN UNIT</span>';
+                                    }
+                                    updateRowNumbersAndCount();
+                                    if (autoAdvance) {
+                                        if (macInput) {
+                                            macInput.focus();
+                                            macInput.select();
+                                        } else {
+                                            moveToNextRowOrAddNew(row);
+                                        }
+                                    }
+                                }
+                            });
+                        } else {
+                            // Valid unique serial!
+                            row._lastCheckedSn = sn;
+                            soundSuccess();
+                            row.classList.remove('row-duplicate');
+                            if (statusIndicator) {
+                                statusIndicator.innerHTML = '<i class="bi bi-check-lg" style="color: #10B981; font-weight: 800;"></i>';
+                            }
+
+                            // Tag row with active encoder if row is newly scanned or had no encoder
+                            const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                            const curActiveEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+                            const curActiveEncName = activeEncoderSelect?.options[activeEncoderSelect.selectedIndex]?.getAttribute('data-name') || '{{ auth()->user()->name }}';
+                            const rowEncInput = row.querySelector('.row-encoded-by');
+                            const rowEncLabel = row.querySelector('.row-encoder-name');
+                            if (rowEncInput && (!rowEncInput.value || !row.querySelector('.row-item-id')?.value)) {
+                                rowEncInput.value = curActiveEncId;
+                                if (rowEncLabel) rowEncLabel.textContent = curActiveEncName;
+                            }
+
+                            updateRowNumbersAndCount();
+                            if (autoAdvance) {
+                                if (macInput) {
+                                    macInput.focus();
+                                    macInput.select();
+                                } else {
+                                    moveToNextRowOrAddNew(row);
+                                }
+                            }
+                        }
+                    })
+                    .catch(err => {
+                        isChecking = false;
+                        console.error('Duplicate check error:', err);
+                        soundSuccess();
+                        updateRowNumbersAndCount();
+                        if (autoAdvance) {
                             if (macInput) {
                                 macInput.focus();
                                 macInput.select();
@@ -1167,17 +1621,40 @@
                     });
                 }
 
-                if (macInput) {
-                    macInput.addEventListener('input', updateStatus);
+                if (snInput) {
+                    snInput.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter' || e.keyCode === 13) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            checkAndHandleDuplicate(true);
+                        }
+                    });
 
+                    snInput.addEventListener('change', function() {
+                        if (snInput.value.trim()) {
+                            checkAndHandleDuplicate(false);
+                        } else {
+                            row.classList.remove('row-duplicate');
+                            row.classList.remove('is-confirmed-duplicate');
+                            if (statusIndicator) statusIndicator.innerHTML = '';
+                            updateRowNumbersAndCount();
+                        }
+                    });
+                }
+
+                if (macInput) {
                     macInput.addEventListener('keydown', function(e) {
                         if (e.key === 'Enter' || e.keyCode === 13) {
                             e.preventDefault();
                             e.stopPropagation();
-
-                            updateStatus();
+                            soundSuccess();
+                            updateRowNumbersAndCount();
                             moveToNextRowOrAddNew(row);
                         }
+                    });
+
+                    macInput.addEventListener('input', function() {
+                        updateRowNumbersAndCount();
                     });
                 }
 

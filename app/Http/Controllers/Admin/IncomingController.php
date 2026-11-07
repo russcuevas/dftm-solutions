@@ -140,7 +140,7 @@ class IncomingController extends Controller
 
     public function edit($id)
     {
-        $transmittal = Transmittal::with('items')->findOrFail($id);
+        $transmittal = Transmittal::with(['items.encoder', 'encoder'])->findOrFail($id);
         $clients = User::where('role', 'client')
             ->whereNotNull('company_name')
             ->where('company_name', '!=', '')
@@ -149,8 +149,12 @@ class IncomingController extends Controller
             ->distinct()
             ->orderBy('company_name', 'asc')
             ->get();
+        $encoders = User::whereIn('role', ['admin', 'encoder'])
+            ->where('status', 'active')
+            ->orderBy('name', 'asc')
+            ->get();
 
-        return view('admin.incoming.edit', compact('transmittal', 'clients'));
+        return view('admin.incoming.edit', compact('transmittal', 'clients', 'encoders'));
     }
 
     public function update(Request $request, $id)
@@ -188,12 +192,40 @@ class IncomingController extends Controller
                     ->delete();
             }
 
-            $itemIds = $request->input('item_id', []);
-            $serials = $request->input('serial_number', []);
-            $macs = $request->input('mac_address', []);
-            $boxes = $request->input('box_no', []);
-            $models = $request->input('row_model', []);
-            $brands = $request->input('row_brand', []);
+            // Support items_json (immune to PHP max_input_vars truncation) with fallback to standard arrays
+            $itemIds = [];
+            $serials = [];
+            $macs = [];
+            $boxes = [];
+            $models = [];
+            $brands = [];
+            $itemEncoders = [];
+            $allowedDuplicates = [];
+
+            if ($request->filled('items_json')) {
+                $parsed = json_decode($request->input('items_json'), true);
+                if (is_array($parsed)) {
+                    foreach ($parsed as $p) {
+                        $itemIds[] = $p['id'] ?? null;
+                        $serials[] = $p['serial_number'] ?? null;
+                        $macs[] = $p['mac_address'] ?? null;
+                        $boxes[] = $p['box_no'] ?? null;
+                        $models[] = $p['model'] ?? null;
+                        $brands[] = $p['brand'] ?? null;
+                        $itemEncoders[] = !empty($p['encoded_by']) ? (int) $p['encoded_by'] : null;
+                        $allowedDuplicates[] = !empty($p['is_allowed_duplicate']);
+                    }
+                }
+            } else {
+                $itemIds = $request->input('item_id', []);
+                $serials = $request->input('serial_number', []);
+                $macs = $request->input('mac_address', []);
+                $boxes = $request->input('box_no', []);
+                $models = $request->input('row_model', []);
+                $brands = $request->input('row_brand', []);
+                $itemEncoders = $request->input('row_encoded_by', []);
+                $allowedDuplicates = [];
+            }
 
             $keptIds = [];
             $savedCount = 0;
@@ -209,6 +241,8 @@ class IncomingController extends Controller
                     $itemId = $itemIds[$i] ?? null;
                     $mac = $macs[$i] ?? null;
                     $box = $boxes[$i] ?? null;
+                    $isAllowedDup = $allowedDuplicates[$i] ?? false;
+                    $rowEncoderId = !empty($itemEncoders[$i]) ? (int) $itemEncoders[$i] : null;
                     $rowModel = ($applyModelToAll && !empty($headerModel))
                         ? $headerModel
                         : (!empty($models[$i]) ? trim($models[$i]) : $transmittal->model);
@@ -225,8 +259,10 @@ class IncomingController extends Controller
                     if (!empty($snTrimmed)) {
                         // 1. Check if duplicate within current batch in the form
                         if (in_array($snTrimmed, $seenSerialsInForm)) {
-                            $duplicateSerials[] = $snTrimmed;
-                            $isDuplicate = true;
+                            if (!$isAllowedDup) {
+                                $duplicateSerials[] = $snTrimmed;
+                                $isDuplicate = true;
+                            }
                         } else {
                             // 2. Check if duplicate in the database (other items)
                             $dupCheck = InventoryItem::where('serial_number', $snTrimmed);
@@ -234,8 +270,10 @@ class IncomingController extends Controller
                                 $dupCheck->where('id', '!=', $itemId);
                             }
                             if ($dupCheck->exists()) {
-                                $duplicateSerials[] = $snTrimmed;
-                                $isDuplicate = true;
+                                if (!$isAllowedDup) {
+                                    $duplicateSerials[] = $snTrimmed;
+                                    $isDuplicate = true;
+                                }
                             }
                         }
                     }
@@ -255,6 +293,14 @@ class IncomingController extends Controller
                     if ($itemId) {
                         $item = InventoryItem::where('transmittal_id', $transmittal->id)->find($itemId);
                         if ($item) {
+                            // PRESERVE original encoder: Do not overwrite another encoder's record!
+                            $finalEncodedBy = $item->encoded_by;
+                            if (empty($finalEncodedBy)) {
+                                if (!empty($snTrimmed) || !empty($mac)) {
+                                    $finalEncodedBy = $rowEncoderId ?: Auth::id();
+                                }
+                            }
+
                             $updatePayload = [
                                 'brand' => $rowBrand ?: $item->brand,
                                 'model' => $rowModel ?: $item->model,
@@ -262,18 +308,15 @@ class IncomingController extends Controller
                                 'mac_address' => $mac ? trim($mac) : null,
                                 'box_no' => $box ? trim($box) : null,
                                 'company_name' => $transmittal->company_name,
+                                'encoded_by' => $finalEncodedBy,
                             ];
-                            // Tag encoder when item has SN or MAC and either has no encoder or was edited
-                            if (!empty($snTrimmed) || !empty($mac)) {
-                                if (empty($item->encoded_by) || $item->serial_number !== $snTrimmed || $item->mac_address !== ($mac ? trim($mac) : null)) {
-                                    $updatePayload['encoded_by'] = Auth::id();
-                                }
-                            }
                             $item->update($updatePayload);
                             $keptIds[] = $item->id;
                             $savedCount++;
                         }
                     } else {
+                        $finalEncodedBy = $rowEncoderId ?: Auth::id();
+
                         $newItem = InventoryItem::create([
                             'transmittal_id' => $transmittal->id,
                             'item_no' => ++$maxItemNo,
@@ -288,7 +331,7 @@ class IncomingController extends Controller
                             'stock_status' => 'IN_STOCK',
                             'company_name' => $transmittal->company_name,
                             'date_delivered' => $transmittal->date_received,
-                            'encoded_by' => Auth::id(),
+                            'encoded_by' => $finalEncodedBy,
                         ]);
                         $keptIds[] = $newItem->id;
                         $savedCount++;
@@ -580,7 +623,7 @@ class IncomingController extends Controller
                     'stock_status' => 'IN_STOCK',
                     'company_name' => $transmittal->company_name,
                     'date_delivered' => $transmittal->date_received,
-                    'encoded_by' => $authId,
+                    'encoded_by' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
