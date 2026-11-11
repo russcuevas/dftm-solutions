@@ -173,14 +173,6 @@ class IncomingController extends Controller
                 'notes' => $request->input('notes', $transmittal->notes),
             ]);
 
-            $deletedIds = $request->input('deleted_item_ids', []);
-            if (!empty($deletedIds) && is_array($deletedIds)) {
-                InventoryItem::where('transmittal_id', $transmittal->id)
-                    ->whereIn('id', array_filter($deletedIds))
-                    ->where('stock_status', 'IN_STOCK')
-                    ->delete();
-            }
-
             // Support items_json (immune to PHP max_input_vars truncation) with fallback to standard arrays
             $itemIds = [];
             $serials = [];
@@ -214,6 +206,40 @@ class IncomingController extends Controller
                 $brands = $request->input('row_brand', []);
                 $itemEncoders = $request->input('row_encoded_by', []);
                 $allowedDuplicates = [];
+            }
+
+            // Gather deleted item IDs from JSON payload or standard arrays
+            $deletedIds = [];
+            if ($request->filled('deleted_item_ids_json')) {
+                $parsedDeleted = json_decode($request->input('deleted_item_ids_json'), true);
+                if (is_array($parsedDeleted)) {
+                    $deletedIds = array_map('intval', array_filter($parsedDeleted));
+                }
+            }
+            $formDeleted = $request->input('deleted_item_ids', []);
+            if (!empty($formDeleted) && is_array($formDeleted)) {
+                $deletedIds = array_unique(array_merge($deletedIds, array_map('intval', array_filter($formDeleted))));
+            }
+
+            // If items_json was submitted, any existing DB item for this transmittal that is absent from the form should also be deleted
+            if ($request->filled('items_json')) {
+                $submittedExistingIds = array_values(array_filter(array_map('intval', $itemIds)));
+                $dbItemIds = InventoryItem::where('transmittal_id', $transmittal->id)->pluck('id')->toArray();
+                $missingIds = array_diff($dbItemIds, $submittedExistingIds);
+                if (!empty($missingIds)) {
+                    $deletedIds = array_unique(array_merge($deletedIds, $missingIds));
+                }
+            }
+
+            if (!empty($deletedIds)) {
+                InventoryItem::where('transmittal_id', $transmittal->id)
+                    ->whereIn('id', array_values($deletedIds))
+                    ->whereNull('outgoing_slip_id')
+                    ->where(function ($q) {
+                        $q->whereNull('stock_status')
+                          ->orWhere('stock_status', '!=', 'RELEASED');
+                    })
+                    ->delete();
             }
 
             $keptIds = [];

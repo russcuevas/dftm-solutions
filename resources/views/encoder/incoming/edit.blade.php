@@ -112,6 +112,7 @@
         @csrf
         @method('PUT')
         <input type="hidden" name="items_json" id="itemsJsonInput" value="">
+        <input type="hidden" name="deleted_item_ids_json" id="deletedItemIdsJsonInput" value="[]">
 
         <div class="card">
             <div class="card-header">
@@ -501,6 +502,7 @@
             const headerBrandInput = document.getElementById('headerBrandInput');
             const headerModelInput = document.getElementById('headerModelInput');
             const editIncomingForm = document.getElementById('editIncomingForm');
+            const deletedItemIds = new Set();
 
             // --- WEB AUDIO SYNTHESIZER FOR SCANNER ---
             let soundEnabled = localStorage.getItem('incoming_sound_enabled') !== 'false';
@@ -1139,6 +1141,10 @@
                                 isSubmitting = true;
                                 itemsData.forEach(it => it.is_allowed_duplicate = true);
                                 document.getElementById('itemsJsonInput').value = JSON.stringify(itemsData);
+                                const deletedJsonInput = document.getElementById('deletedItemIdsJsonInput');
+                                if (deletedJsonInput) {
+                                    deletedJsonInput.value = JSON.stringify(Array.from(deletedItemIds));
+                                }
                                 rows.forEach(r => r.style.display = 'grid');
                                 showSavingIndicator(itemsData.length);
                                 editIncomingForm.submit();
@@ -1153,6 +1159,10 @@
 
                     // Store clean JSON array (completely immune to PHP max_input_vars limit)
                     document.getElementById('itemsJsonInput').value = JSON.stringify(itemsData);
+                    const deletedJsonInput = document.getElementById('deletedItemIdsJsonInput');
+                    if (deletedJsonInput) {
+                        deletedJsonInput.value = JSON.stringify(Array.from(deletedItemIds));
+                    }
                     showSavingIndicator(itemsData.length);
                 });
             }
@@ -1645,6 +1655,7 @@
 
                         const itemIdVal = row.querySelector('.row-item-id')?.value;
                         if (itemIdVal) {
+                            deletedItemIds.add(parseInt(itemIdVal, 10));
                             const delInput = document.createElement('input');
                             delInput.type = 'hidden';
                             delInput.name = 'deleted_item_ids[]';
@@ -1658,7 +1669,7 @@
                             if (macInput) macInput.value = '';
                             const itemId = row.querySelector('.row-item-id');
                             if (itemId) itemId.value = '';
-                            updateStatus();
+                            updateRowNumbersAndCount();
                             return;
                         }
 
