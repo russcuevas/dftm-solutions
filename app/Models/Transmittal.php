@@ -41,7 +41,18 @@ class Transmittal extends Model
      */
     public function recalculateQuantities(): void
     {
-        $total = $this->items()->count();
+        $total = $this->items()
+            ->where(function ($q) {
+                $q->where(function ($sq) {
+                    $sq->whereNotNull('serial_number')
+                       ->where('serial_number', '!=', '');
+                })->orWhere(function ($sq) {
+                    $sq->whereNotNull('mac_address')
+                       ->where('mac_address', '!=', '');
+                });
+            })
+            ->count();
+
         $this->update([
             'total_quantity' => $total,
         ]);

@@ -319,12 +319,15 @@ class IncomingController extends Controller
                     if ($itemId) {
                         $item = InventoryItem::where('transmittal_id', $transmittal->id)->find($itemId);
                         if ($item) {
-                            // PRESERVE original encoder: Do not overwrite another encoder's record!
-                            $finalEncodedBy = $item->encoded_by;
-                            if (empty($finalEncodedBy)) {
-                                if (!empty($snTrimmed) || !empty($mac)) {
-                                    $finalEncodedBy = $rowEncoderId ?: Auth::id();
-                                }
+                            $wasUnscanned = empty($item->serial_number) && empty($item->mac_address);
+                            $hasScanNow = !empty($snTrimmed) || !empty($mac);
+                            $snChanged = $snTrimmed !== $item->serial_number;
+
+                            // If this row was previously unscanned, or serial was newly scanned/changed, credit active encoder
+                            if (($wasUnscanned && $hasScanNow) || ($hasScanNow && $snChanged) || empty($item->encoded_by)) {
+                                $finalEncodedBy = $rowEncoderId ?: Auth::id();
+                            } else {
+                                $finalEncodedBy = $item->encoded_by ?: ($rowEncoderId ?: Auth::id());
                             }
 
                             $updatePayload = [

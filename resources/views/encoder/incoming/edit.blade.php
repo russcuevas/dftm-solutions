@@ -146,6 +146,12 @@
                     <span class="badge badge-stock" id="liveUnitsBadge" style="font-size: 0.92rem; padding: 7px 16px;">
                         <i class="bi bi-cpu"></i> <span id="totalUnitsCount">{{ $transmittal->total_quantity }}</span> Units Scanned
                     </span>
+                    <div style="display: inline-flex; align-items: center; gap: 6px; background: #F8FAFC; padding: 5px 12px; border-radius: 6px; border: 1.5px solid #CBD5E1; font-size: 0.82rem; font-weight: 700;">
+                        <input type="checkbox" id="chkScanModeSerialOnly" checked style="cursor: pointer; width: 16px; height: 16px; accent-color: var(--dftm-accent);">
+                        <label for="chkScanModeSerialOnly" style="margin: 0; cursor: pointer; color: var(--dftm-navy); user-select: none;" title="Kapag naka-check, kusa itong lilipat sa susunod na row pagka-scan ng Serial Number nang hindi humihinto sa MAC address">
+                            <i class="bi bi-lightning-charge-fill" style="color: #F59E0B;"></i> Fast Scan: Serial Only (Auto-next row)
+                        </label>
+                    </div>
                     <button type="button" id="btnAudioToggle" class="btn btn-outline btn-sm" style="font-weight: 700; border-color: #CBD5E1;">
                         <i class="bi bi-volume-up-fill" id="audioIcon"></i> Sound: ON
                     </button>
@@ -1147,6 +1153,8 @@
                                 }
                                 rows.forEach(r => r.style.display = 'grid');
                                 showSavingIndicator(itemsData.length);
+                                // Disable subtable row inputs so browser only submits clean items_json without PHP max_input_vars truncation
+                                container.querySelectorAll('input').forEach(inp => inp.disabled = true);
                                 editIncomingForm.submit();
                             }
                         });
@@ -1164,6 +1172,9 @@
                         deletedJsonInput.value = JSON.stringify(Array.from(deletedItemIds));
                     }
                     showSavingIndicator(itemsData.length);
+
+                    // Disable subtable row inputs so browser only submits clean items_json without PHP max_input_vars truncation
+                    container.querySelectorAll('input').forEach(inp => inp.disabled = true);
                 });
             }
 
@@ -1364,9 +1375,21 @@
                         return;
                     }
 
+                    const chkSerialOnly = document.getElementById('chkScanModeSerialOnly');
+                    const isSerialOnly = chkSerialOnly ? chkSerialOnly.checked : true;
+
+                    // Immediately tag row with active encoder whenever serial is scanned or entered
+                    const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                    const curActiveEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+                    const curActiveEncName = activeEncoderSelect?.options[activeEncoderSelect.selectedIndex]?.getAttribute('data-name') || '{{ auth()->user()->name }}';
+                    const rowEncInput = row.querySelector('.row-encoded-by');
+                    const rowEncLabel = row.querySelector('.row-encoder-name');
+                    if (rowEncInput) rowEncInput.value = curActiveEncId;
+                    if (rowEncLabel) rowEncLabel.textContent = curActiveEncName;
+
                     if (row._lastCheckedSn === sn && !row.classList.contains('row-duplicate')) {
                         if (autoAdvance) {
-                            if (macInput) {
+                            if (!isSerialOnly && macInput) {
                                 macInput.focus();
                                 macInput.select();
                             } else {
@@ -1432,7 +1455,7 @@
                                 }
                                 updateRowNumbersAndCount();
                                 if (autoAdvance) {
-                                    if (macInput) {
+                                    if (!isSerialOnly && macInput) {
                                         macInput.focus();
                                         macInput.select();
                                     } else {
@@ -1488,7 +1511,7 @@
                                             <tbody>
                                                 ${data.all_occurrences.map(o => `
                                                     <tr style="border-top: 1px solid #E2E8F0;">
-                                                        <td style="padding: 4px 8px; font-weight: 700;">${escapeHtml(o.transmittal_no)}</td>
+                                                         <td style="padding: 4px 8px; font-weight: 700;">${escapeHtml(o.transmittal_no)}</td>
                                                         <td style="padding: 4px 8px;">${escapeHtml(o.batch_no)}</td>
                                                         <td style="padding: 4px 8px;">${escapeHtml(o.repair_status || o.stock_status)}</td>
                                                         <td style="padding: 4px 8px;">${escapeHtml(o.date || '-')}</td>
@@ -1543,7 +1566,7 @@
                                     }
                                     updateRowNumbersAndCount();
                                     if (autoAdvance) {
-                                        if (macInput) {
+                                        if (!isSerialOnly && macInput) {
                                             macInput.focus();
                                             macInput.select();
                                         } else {
@@ -1561,20 +1584,9 @@
                                 statusIndicator.innerHTML = '<i class="bi bi-check-lg" style="color: #10B981; font-weight: 800;"></i>';
                             }
 
-                            // Tag row with active encoder if row is newly scanned or had no encoder
-                            const activeEncoderSelect = document.getElementById('activeEncoderSelect');
-                            const curActiveEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
-                            const curActiveEncName = activeEncoderSelect?.options[activeEncoderSelect.selectedIndex]?.getAttribute('data-name') || '{{ auth()->user()->name }}';
-                            const rowEncInput = row.querySelector('.row-encoded-by');
-                            const rowEncLabel = row.querySelector('.row-encoder-name');
-                            if (rowEncInput && (!rowEncInput.value || !row.querySelector('.row-item-id')?.value)) {
-                                rowEncInput.value = curActiveEncId;
-                                if (rowEncLabel) rowEncLabel.textContent = curActiveEncName;
-                            }
-
                             updateRowNumbersAndCount();
                             if (autoAdvance) {
-                                if (macInput) {
+                                if (!isSerialOnly && macInput) {
                                     macInput.focus();
                                     macInput.select();
                                 } else {
@@ -1587,10 +1599,9 @@
                         isChecking = false;
                         console.error('Duplicate check error:', err);
                         row._lastCheckedSn = sn;
-                        soundSuccess();
                         updateRowNumbersAndCount();
                         if (autoAdvance) {
-                            if (macInput) {
+                            if (!isSerialOnly && macInput) {
                                 macInput.focus();
                                 macInput.select();
                             } else {
@@ -1600,14 +1611,21 @@
                     });
                 }
 
+                let snDebounceTimer = null;
                 if (snInput) {
                     snInput.addEventListener('input', function() {
                         row._lastCheckedSn = '';
-                        if (!this.value.trim()) {
+                        clearTimeout(snDebounceTimer);
+                        const val = this.value.trim();
+                        if (!val) {
                             row.classList.remove('row-duplicate');
                             row.classList.remove('is-confirmed-duplicate');
                             if (statusIndicator) statusIndicator.innerHTML = '';
                             updateRowNumbersAndCount();
+                        } else if (val.length >= 4) {
+                            snDebounceTimer = setTimeout(() => {
+                                checkAndHandleDuplicate(false);
+                            }, 350);
                         }
                     });
 
@@ -1615,11 +1633,13 @@
                         if (e.key === 'Enter' || e.keyCode === 13) {
                             e.preventDefault();
                             e.stopPropagation();
+                            clearTimeout(snDebounceTimer);
                             checkAndHandleDuplicate(true);
                         }
                     });
 
                     snInput.addEventListener('change', function() {
+                        clearTimeout(snDebounceTimer);
                         if (snInput.value.trim()) {
                             checkAndHandleDuplicate(false);
                         } else {
