@@ -411,12 +411,40 @@ class IncomingController extends Controller
         return view('print.incoming_slip', compact('transmittal', 'itemsByModel', 'allItems', 'filterModel'));
     }
 
-    public function getItems($id)
+    public function getItems(Request $request, $id)
     {
         /** @var Transmittal $transmittal */
-        $transmittal = Transmittal::with(['items' => function ($q) {
-            $q->orderBy('item_no', 'asc')->orderBy('id', 'asc');
-        }])->findOrFail($id);
+        $transmittal = Transmittal::with(['items.encoder'])->findOrFail($id);
+
+        $currentUserId = $request->input('encoder_id') ? (int) $request->input('encoder_id') : Auth::id();
+        $myScannedCount = 0;
+        $encoderCounts = [];
+
+        $itemsData = $transmittal->items->map(function ($item) use ($currentUserId, &$myScannedCount, &$encoderCounts) {
+            $hasScan = !empty($item->serial_number) || !empty($item->mac_address);
+            $encName = $item->encoder ? $item->encoder->name : 'Staff';
+            if ($hasScan) {
+                if ($item->encoded_by == $currentUserId) {
+                    $myScannedCount++;
+                }
+                $encoderCounts[$encName] = ($encoderCounts[$encName] ?? 0) + 1;
+            }
+
+            return [
+                'id' => $item->id,
+                'item_no' => $item->item_no,
+                'brand' => $item->brand ?? '',
+                'model' => $item->model ?? '',
+                'serial_number' => $item->serial_number ?? '',
+                'mac_address' => $item->mac_address ?? '',
+                'box_no' => $item->box_no ?? '',
+                'stock_status' => $item->stock_status,
+                'repair_status' => $item->repair_status,
+                'encoded_by' => $item->encoded_by,
+                'encoder_name' => $encName,
+                'updated_at' => $item->updated_at ? $item->updated_at->toIso8601String() : null,
+            ];
+        });
 
         return response()->json([
             'success' => true,
@@ -429,20 +457,9 @@ class IncomingController extends Controller
                 'status' => $transmittal->status,
                 'total_quantity' => $transmittal->total_quantity,
             ],
-            'items' => $transmittal->items->map(function ($item) {
-                return [
-                    'id' => $item->id,
-                    'item_no' => $item->item_no,
-                    'brand' => $item->brand ?? '',
-                    'model' => $item->model ?? '',
-                    'serial_number' => $item->serial_number ?? '',
-                    'mac_address' => $item->mac_address ?? '',
-                    'box_no' => $item->box_no ?? '',
-                    'stock_status' => $item->stock_status,
-                    'repair_status' => $item->repair_status,
-                    'updated_at' => $item->updated_at ? $item->updated_at->toIso8601String() : null,
-                ];
-            }),
+            'my_scanned_count' => $myScannedCount,
+            'encoder_counts' => $encoderCounts,
+            'items' => $itemsData,
         ]);
     }
 
@@ -451,16 +468,19 @@ class IncomingController extends Controller
         $transmittal = Transmittal::findOrFail($id);
 
         $itemId = $request->input('item_id');
+        $targetItemNo = $request->filled('target_item_no') ? (int) $request->input('target_item_no') : null;
         $sn = $request->filled('serial_number') ? trim($request->input('serial_number')) : null;
         $mac = $request->filled('mac_address') ? trim($request->input('mac_address')) : null;
         $box = $request->filled('box_no') ? trim($request->input('box_no')) : null;
         $rowModel = $request->filled('model') ? trim($request->input('model')) : $transmittal->model;
         $rowBrand = $request->filled('brand') ? trim($request->input('brand')) : $transmittal->brand;
+        $allowDuplicate = $request->boolean('allow_duplicate');
+        $customEncoderId = $request->filled('encoded_by') ? (int) $request->input('encoded_by') : Auth::id();
 
         $duplicateInfo = null;
         $isDuplicate = false;
 
-        if ($sn) {
+        if ($sn && !$allowDuplicate) {
             $duplicateQuery = InventoryItem::where('serial_number', $sn);
             if ($itemId) {
                 $duplicateQuery->where('id', '!=', $itemId);
@@ -507,9 +527,80 @@ class IncomingController extends Controller
                     'company_name' => $transmittal->company_name,
                 ];
                 if (!empty($sn) || !empty($mac)) {
-                    $itemPayload['encoded_by'] = Auth::id();
+                    $itemPayload['encoded_by'] = $customEncoderId;
                 }
                 $item->update($itemPayload);
+            }
+        } elseif ($targetItemNo !== null) {
+            // Find existing item with targetItemNo, or find next unallocated sequence number
+            $existingAtTarget = InventoryItem::where('transmittal_id', $transmittal->id)
+                ->where('item_no', $targetItemNo)
+                ->first();
+
+            if ($existingAtTarget && (empty($existingAtTarget->serial_number) && empty($existingAtTarget->mac_address))) {
+                // Fill this blank pre-existing row
+                $item = $existingAtTarget;
+                $item->update([
+                    'serial_number' => $sn,
+                    'mac_address' => $mac,
+                    'box_no' => $box,
+                    'brand' => $rowBrand ?: $item->brand,
+                    'model' => $rowModel ?: $item->model,
+                    'company_name' => $transmittal->company_name,
+                    'encoded_by' => $customEncoderId,
+                ]);
+            } else {
+                // If targetItemNo already has a serial, find the next unoccupied item_no starting from targetItemNo
+                $resolvedItemNo = $targetItemNo;
+                if ($existingAtTarget) {
+                    $occupied = InventoryItem::where('transmittal_id', $transmittal->id)
+                        ->where(function ($q) {
+                            $q->whereNotNull('serial_number')->where('serial_number', '!=', '')
+                              ->orWhereNotNull('mac_address')->where('mac_address', '!=', '');
+                        })
+                        ->pluck('item_no')
+                        ->flip()
+                        ->toArray();
+
+                    while (isset($occupied[$resolvedItemNo])) {
+                        $resolvedItemNo++;
+                    }
+
+                    // Check if an empty row exists with resolvedItemNo
+                    $emptyAtResolved = InventoryItem::where('transmittal_id', $transmittal->id)
+                        ->where('item_no', $resolvedItemNo)
+                        ->first();
+
+                    if ($emptyAtResolved) {
+                        $item = $emptyAtResolved;
+                        $item->update([
+                            'serial_number' => $sn,
+                            'mac_address' => $mac,
+                            'box_no' => $box,
+                            'brand' => $rowBrand ?: $item->brand,
+                            'model' => $rowModel ?: $item->model,
+                            'company_name' => $transmittal->company_name,
+                            'encoded_by' => $customEncoderId,
+                        ]);
+                    }
+                }
+
+                if (!$item) {
+                    $item = InventoryItem::create([
+                        'transmittal_id' => $transmittal->id,
+                        'item_no' => $resolvedItemNo,
+                        'brand' => $rowBrand ?: $transmittal->brand,
+                        'model' => $rowModel ?: $transmittal->model,
+                        'serial_number' => $sn,
+                        'mac_address' => $mac,
+                        'box_no' => $box,
+                        'repair_status' => $transmittal->status ?: 'In process',
+                        'stock_status' => 'IN_STOCK',
+                        'company_name' => $transmittal->company_name,
+                        'date_delivered' => $transmittal->date_received,
+                        'encoded_by' => $customEncoderId,
+                    ]);
+                }
             }
         } else {
             if (!empty($sn) || !empty($mac) || !empty($box)) {
@@ -526,12 +617,36 @@ class IncomingController extends Controller
                     'stock_status' => 'IN_STOCK',
                     'company_name' => $transmittal->company_name,
                     'date_delivered' => $transmittal->date_received,
-                    'encoded_by' => Auth::id(),
+                    'encoded_by' => $customEncoderId,
                 ]);
             }
         }
 
         $transmittal->recalculateQuantities();
+
+        // Calculate personal count and encoder distribution
+        $myScannedCount = InventoryItem::where('transmittal_id', $transmittal->id)
+            ->where('encoded_by', $customEncoderId)
+            ->where(function ($q) {
+                $q->whereNotNull('serial_number')->where('serial_number', '!=', '')
+                  ->orWhereNotNull('mac_address')->where('mac_address', '!=', '');
+            })
+            ->count();
+
+        $encoderCounts = DB::table('inventory_items')
+            ->join('users', 'users.id', '=', 'inventory_items.encoded_by')
+            ->where('inventory_items.transmittal_id', $transmittal->id)
+            ->where(function ($q) {
+                $q->whereNotNull('inventory_items.serial_number')->where('inventory_items.serial_number', '!=', '')
+                  ->orWhereNotNull('inventory_items.mac_address')->where('inventory_items.mac_address', '!=', '');
+            })
+            ->select('users.name', DB::raw('count(*) as count'))
+            ->groupBy('users.name')
+            ->pluck('count', 'name')
+            ->toArray();
+
+        $itemWithEncoder = $item ? InventoryItem::with('encoder')->find($item->id) : null;
+        $encoderName = $itemWithEncoder && $itemWithEncoder->encoder ? $itemWithEncoder->encoder->name : (User::find($customEncoderId)?->name ?? 'Staff');
 
         return response()->json([
             'success' => true,
@@ -547,8 +662,13 @@ class IncomingController extends Controller
                 'box_no' => $item->box_no ?? '',
                 'stock_status' => $item->stock_status,
                 'repair_status' => $item->repair_status,
+                'encoded_by' => $item->encoded_by,
+                'encoder_name' => $encoderName,
                 'updated_at' => $item->updated_at ? $item->updated_at->toIso8601String() : null,
             ] : null,
+            'next_target_item_no' => $item ? ($item->item_no + 1) : (($targetItemNo ?: 1) + 1),
+            'my_scanned_count' => $myScannedCount,
+            'encoder_counts' => $encoderCounts,
             'transmittal' => [
                 'total_quantity' => $transmittal->total_quantity,
             ],
@@ -812,6 +932,53 @@ class IncomingController extends Controller
             'message' => "Saved to database! Na-update ang model ng {$affectedRows} item(s) sa \"{$model}\".",
             'model' => $model,
             'affected_count' => $affectedRows,
+        ]);
+    }
+
+    /**
+     * Auto-arrange / Renumber 1..N all scanned items and remove blank gaps
+     */
+    public function resequence($id)
+    {
+        $transmittal = Transmittal::findOrFail($id);
+
+        $count = DB::transaction(function () use ($transmittal) {
+            // Remove completely empty rows if any
+            InventoryItem::where('transmittal_id', $transmittal->id)
+                ->where(function ($q) {
+                    $q->whereNull('serial_number')->orWhere('serial_number', '');
+                })
+                ->where(function ($q) {
+                    $q->whereNull('mac_address')->orWhere('mac_address', '');
+                })
+                ->delete();
+
+            // Order items by current item_no, then id
+            $items = InventoryItem::where('transmittal_id', $transmittal->id)
+                ->orderBy('item_no', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            foreach ($items as $index => $item) {
+                $targetNo = $index + 1;
+                if ($item->item_no !== $targetNo) {
+                    $item->update(['item_no' => $targetNo]);
+                }
+            }
+
+            $transmittal->recalculateQuantities();
+            return $items->count();
+        });
+
+        ActivityLog::log(
+            'INCOMING_RESEQUENCED',
+            "Resequenced item numbers to clean 1..{$count} for transmittal {$transmittal->transmittal_no}."
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Matagumpay na naisaayos ang numbering! Lahat ng {$count} units ay sunod-sunod na mula 1 hanggang {$count}.",
+            'total_quantity' => $count,
         ]);
     }
 }

@@ -119,6 +119,41 @@
                 opacity: 1;
             }
         }
+
+        /* Dedicated Realtime Fast-Scanner Dock Styles */
+        @keyframes pulseDot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.8); }
+        }
+
+        .btn-range-preset {
+            background: #1E293B;
+            color: #94A3B8;
+            border: 1px solid #334155;
+            transition: all 0.15s ease;
+        }
+
+        .btn-range-preset:hover {
+            background: #334155;
+            color: #F8FAFC;
+            border-color: #64748B;
+        }
+
+        .btn-range-preset.active {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            border-color: #60A5FA !important;
+            box-shadow: 0 0 10px rgba(37, 99, 235, 0.6);
+        }
+
+        .flash-save-success {
+            animation: flashSuccess 0.7s ease-out;
+        }
+
+        @keyframes flashSuccess {
+            0% { background-color: rgba(16, 185, 129, 0.35) !important; }
+            100% { background-color: transparent !important; }
+        }
     </style>
 
     <form action="{{ route('admin.incoming.update', $transmittal->id) }}" method="POST" id="editIncomingForm">
@@ -282,6 +317,125 @@
                     <div style="margin-top: 10px; font-size: 0.75rem; color: #64748B; display: flex; align-items: center; gap: 6px;">
                         <i class="bi bi-info-circle-fill" style="color: #0284C7;"></i>
                         <span>I-click ang model folder para makita o maibaril ang mga units para sa model na iyon. Pindutin ang <strong>+ Add Folder</strong> para magdagdag ng panibagong Model Folder.</span>
+                    </div>
+                </div>
+
+                <!-- DEDICATED REALTIME FAST-SCANNER DOCK (Option A + B) -->
+                <div class="card scanner-dock-box" style="background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%); color: #FFFFFF; border: 2px solid #3B82F6; border-radius: 12px; padding: 18px 20px; margin: 18px 0; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.4), 0 0 15px rgba(59, 130, 246, 0.2);">
+                    <!-- Top Row: Starting No / Range Preset, Personal Count, Total Count, Realtime Badge -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid rgba(255,255,255,0.12); padding-bottom: 14px; margin-bottom: 14px;">
+                        <!-- Left: Starting Range / Station Selector -->
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 0.88rem; color: #93C5FD;">
+                                <i class="bi bi-geo-alt-fill" style="color: #60A5FA;"></i>
+                                <span>STARTING NO. / STATION:</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <input type="number" id="dockTargetItemNo" class="form-control" value="1" min="1" max="9999"
+                                    style="width: 85px; font-weight: 900; text-align: center; font-size: 1.05rem; background: #020617; color: #38BDF8; border: 1.5px solid #38BDF8; border-radius: 6px;"
+                                    title="Dito magsisimula o magpapatuloy ang susunod mong scan">
+                                <span style="font-size: 0.75rem; color: #94A3B8;">Presets:</span>
+                                <div class="btn-group btn-group-sm" style="display: inline-flex; gap: 4px;">
+                                    <button type="button" class="btn btn-range-preset btn-sm active" data-range="1" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 1 (Units 1-100)">#1+</button>
+                                    <button type="button" class="btn btn-range-preset btn-sm" data-range="101" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 2 (Units 101-200)">#101+</button>
+                                    <button type="button" class="btn btn-range-preset btn-sm" data-range="201" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 3 (Units 201-300)">#201+</button>
+                                    <button type="button" class="btn btn-range-preset btn-sm" data-range="301" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 4 (Units 301-400)">#301+</button>
+                                    <button type="button" class="btn btn-range-preset btn-sm" data-range="401" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 5 (Units 401-500)">#401+</button>
+                                    <button type="button" class="btn btn-range-preset btn-sm" data-range="501" style="font-weight: 800; padding: 3px 9px; font-size: 0.75rem;" title="Encoder 6 (Units 501-600)">#501+</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Personal Count, Total Count, Realtime Sync status -->
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <!-- Personal count badge -->
+                            <div id="dockPersonalCountBadge" style="display: inline-flex; align-items: center; gap: 7px; background: rgba(16, 185, 129, 0.15); border: 1.5px solid #10B981; border-radius: 20px; padding: 4px 14px; font-size: 0.82rem; font-weight: 800; color: #34D399;"
+                                title="Kabuuang units na ikaw mismo ang nag-scan sa transmittal na ito">
+                                <i class="bi bi-person-check-fill" style="color: #10B981; font-size: 1rem;"></i>
+                                <span>IKAW: <strong id="dockPersonalCountText" style="font-size: 0.95rem; color: #FFFFFF;">0</strong> units</span>
+                                <span id="dockSessionCountText" style="font-size: 0.75rem; color: #A7F3D0; opacity: 0.85;">(0 session)</span>
+                            </div>
+
+                            <!-- Total Units count badge -->
+                            <div style="display: inline-flex; align-items: center; gap: 7px; background: rgba(59, 130, 246, 0.15); border: 1.5px solid #3B82F6; border-radius: 20px; padding: 4px 14px; font-size: 0.82rem; font-weight: 800; color: #93C5FD;"
+                                title="Kabuuang na-scan ng lahat ng encoders">
+                                <i class="bi bi-cpu-fill" style="color: #60A5FA;"></i>
+                                <span>KABUUAN: <strong id="dockTotalCountText" style="font-size: 0.95rem; color: #FFFFFF;">{{ $transmittal->total_quantity }}</strong> units</span>
+                            </div>
+
+                            <!-- Realtime Status indicator -->
+                            <div id="dockSyncStatusBadge" style="display: inline-flex; align-items: center; gap: 6px; background: rgba(2, 6, 23, 0.6); border: 1px solid rgba(255,255,255,0.2); border-radius: 20px; padding: 4px 12px; font-size: 0.75rem; font-weight: 700; color: #38BDF8;">
+                                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10B981; box-shadow: 0 0 8px #10B981; animation: pulseDot 1.5s infinite;"></span>
+                                <span id="dockSyncStatusText">REALTIME: LIVE</span>
+                            </div>
+
+                            <!-- Auto-Arrange 1..N Button -->
+                            <button type="button" id="btnResequenceUnits" class="btn btn-sm"
+                                style="background: rgba(255,255,255,0.08); color: #F1F5F9; border: 1.5px solid rgba(255,255,255,0.25); font-weight: 800; font-size: 0.75rem; border-radius: 20px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"
+                                title="Ayusin ang numbering upang maging 1..N nang tuloy-tuloy at tanggalin ang mga bakanteng puwang bago mag-print">
+                                <i class="bi bi-sort-numeric-down" style="color: #38BDF8;"></i> Auto-Arrange 1..N
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Main Scanner Gun Barcode Shooting Input -->
+                    <div style="display: grid; grid-template-columns: 2fr 1.5fr auto; gap: 12px; align-items: flex-end;">
+                        <div>
+                            <label style="display: flex; align-items: center; justify-content: space-between; font-weight: 800; font-size: 0.82rem; color: #F1F5F9; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                <span><i class="bi bi-upc-scan" style="color: #F59E0B; margin-right: 4px;"></i> Itapat ang Barcode Gun Dito (Serial Number) *</span>
+                                <span id="dockScanFlashIndicator" style="display: none; color: #10B981; font-weight: 800; font-size: 0.78rem;"><i class="bi bi-check-circle-fill"></i> SAVED!</span>
+                            </label>
+                            <div style="position: relative;">
+                                <input type="text" id="dockSerialInput" class="form-control mono"
+                                    placeholder="Barilin ang Serial Number dito..."
+                                    autocomplete="off"
+                                    style="font-size: 1.15rem; font-weight: 800; height: 46px; background: #020617; color: #F8FAFC; border: 2px solid #38BDF8; border-radius: 8px; padding: 6px 40px 6px 14px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);">
+                                <button type="button" id="btnDockClearSerial" title="Clear input"
+                                    style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: transparent; border: none; color: #64748B; font-size: 1.1rem; cursor: pointer; display: none;">
+                                    <i class="bi bi-x-circle-fill"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="dockMacWrapper">
+                            <label style="display: block; font-weight: 800; font-size: 0.82rem; color: #CBD5E1; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                <i class="bi bi-hdd-network" style="color: #38BDF8; margin-right: 4px;"></i> MAC Address (Opsyonal)
+                            </label>
+                            <input type="text" id="dockMacInput" class="form-control mono"
+                                placeholder="I-scan ang MAC o iwanang blanko..."
+                                autocomplete="off"
+                                style="font-size: 1rem; font-weight: 700; height: 46px; background: #020617; color: #F8FAFC; border: 1.5px solid #475569; border-radius: 8px; padding: 6px 14px;">
+                        </div>
+
+                        <div>
+                            <button type="button" id="btnDockInstantSave" class="btn btn-primary"
+                                style="height: 46px; padding: 0 22px; font-weight: 800; font-size: 0.92rem; background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); border: 1.5px solid #60A5FA; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(37,99,235,0.4);">
+                                <i class="bi bi-arrow-down-circle-fill" style="font-size: 1.1rem;"></i>
+                                <span>Enter / Save</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Controls: Active Model/Brand Display & Fast Mode Toggles -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 0.78rem;">
+                        <div style="display: flex; align-items: center; gap: 8px; color: #CBD5E1;">
+                            <i class="bi bi-folder-check" style="color: #F59E0B; font-size: 1rem;"></i>
+                            <span>Aktibong Model: <strong id="dockActiveModelDisplay" style="color: #FDE68A;">{{ $transmittal->model ?: 'Walang Model' }}</strong></span>
+                            <span style="opacity: 0.4;">|</span>
+                            <span>Brand: <strong id="dockActiveBrandDisplay" style="color: #E2E8F0;">{{ $transmittal->brand ?: 'N/A' }}</strong></span>
+                        </div>
+
+                        <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #F1F5F9; font-weight: 700; user-select: none; margin: 0;">
+                                <input type="checkbox" id="chkDockSerialOnly" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: #F59E0B;">
+                                <span><i class="bi bi-lightning-charge-fill" style="color: #F59E0B;"></i> Fast Baril: Serial Only (Auto-save agad)</span>
+                            </label>
+
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #F1F5F9; font-weight: 700; user-select: none; margin: 0;" title="Kapag naka-on, laging nakatutok ang cursor sa barcode box upang tuloy-tuloy ang baril">
+                                <input type="checkbox" id="chkDockKeepFocus" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: #10B981;">
+                                <span><i class="bi bi-crosshair" style="color: #34D399;"></i> Keep Scanner Focused</span>
+                            </label>
+                        </div>
                     </div>
                 </div>
 
@@ -513,6 +667,9 @@
             const checkDuplicateUrl = '{{ route('admin.incoming.checkDuplicate') }}';
             const searchSerialUrl = '{{ route('admin.incoming.searchSerial') }}';
             const updateModelAllUrl = '{{ route('admin.incoming.updateModelAll', $transmittal->id) }}';
+            const saveItemUrl = '{{ route('admin.incoming.saveItem', $transmittal->id) }}';
+            const getItemsUrl = '{{ route('admin.incoming.items', $transmittal->id) }}';
+            const deleteItemBaseUrl = '{{ url('/admin/incoming/' . $transmittal->id . '/item') }}';
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
                               document.querySelector('input[name="_token"]')?.value;
             const container = document.getElementById('subtableRows');
@@ -531,6 +688,27 @@
             const headerModelInput = document.getElementById('headerModelInput');
             const editIncomingForm = document.getElementById('editIncomingForm');
             const deletedItemIds = new Set();
+
+            // --- REALTIME SCANNER DOCK CONSTANTS & STATE ---
+            const dockTargetItemNo = document.getElementById('dockTargetItemNo');
+            const dockSerialInput = document.getElementById('dockSerialInput');
+            const dockMacInput = document.getElementById('dockMacInput');
+            const btnDockClearSerial = document.getElementById('btnDockClearSerial');
+            const btnDockInstantSave = document.getElementById('btnDockInstantSave');
+            const dockPersonalCountText = document.getElementById('dockPersonalCountText');
+            const dockSessionCountText = document.getElementById('dockSessionCountText');
+            const dockTotalCountText = document.getElementById('dockTotalCountText');
+            const dockSyncStatusText = document.getElementById('dockSyncStatusText');
+            const dockSyncStatusBadge = document.getElementById('dockSyncStatusBadge');
+            const dockScanFlashIndicator = document.getElementById('dockScanFlashIndicator');
+            const dockActiveModelDisplay = document.getElementById('dockActiveModelDisplay');
+            const dockActiveBrandDisplay = document.getElementById('dockActiveBrandDisplay');
+            const chkDockSerialOnly = document.getElementById('chkDockSerialOnly');
+            const chkDockKeepFocus = document.getElementById('chkDockKeepFocus');
+
+            let personalSessionScans = 0;
+            let isDockSaving = false;
+            let isPolling = false;
 
             // --- WEB AUDIO SYNTHESIZER FOR SCANNER ---
             let soundEnabled = localStorage.getItem('incoming_sound_enabled') !== 'false';
@@ -828,11 +1006,36 @@
                 return btn;
             }
 
+            function updateDockActiveModelInfo() {
+                if (dockActiveModelDisplay) {
+                    dockActiveModelDisplay.textContent = activeModelFilter || headerModelInput?.value.trim() || 'Walang Model';
+                }
+                if (dockActiveBrandDisplay) {
+                    let brandVal = headerBrandInput?.value.trim() || '{{ $transmittal->brand }}' || 'N/A';
+                    if (activeModelFilter) {
+                        const rowWithModel = Array.from(container.querySelectorAll('.subtable-row')).find(r => {
+                            const m = r.querySelector('.row-model')?.value.trim();
+                            return m && m.toLowerCase() === activeModelFilter.toLowerCase();
+                        });
+                        if (rowWithModel) {
+                            const b = rowWithModel.querySelector('.row-brand')?.value.trim();
+                            if (b) brandVal = b;
+                        }
+                    }
+                    dockActiveBrandDisplay.textContent = brandVal;
+                }
+            }
+
             function setActiveModelFolder(modelKey) {
                 activeModelFilter = modelKey;
                 applyModelFilterToRows();
                 renderModelFolderTabs();
-                focusFirstVisibleRow();
+                updateDockActiveModelInfo();
+                if (chkDockKeepFocus && chkDockKeepFocus.checked && dockSerialInput) {
+                    dockSerialInput.focus();
+                } else {
+                    focusFirstVisibleRow();
+                }
             }
 
             // Prompt user to add a new model folder via SweetAlert
@@ -1329,6 +1532,143 @@
                 return rowDiv;
             }
 
+            // Create row DOM element from item data (real-time or existing item)
+            function createRowFromItem(itemData) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'subtable-row';
+                rowDiv.setAttribute('data-item-id', itemData.id || '');
+                rowDiv.setAttribute('data-item-no', itemData.item_no || '');
+                rowDiv.style.cssText = 'grid-template-columns: 40px 2fr 2fr 1.2fr 1.1fr 1.1fr 30px 40px; gap: 8px;';
+
+                const snVal = itemData.serial_number || '';
+                const macVal = itemData.mac_address || '';
+                const modelVal = itemData.model || headerModelInput?.value.trim() || '{{ $transmittal->model }}';
+                const brandVal = itemData.brand || headerBrandInput?.value.trim() || '{{ $transmittal->brand }}';
+                const encId = itemData.encoded_by || '{{ auth()->id() }}';
+                const encName = itemData.encoder_name || 'Staff';
+                const statusHtml = snVal ? '<i class="bi bi-check-lg" style="color: #10B981; font-weight: 800;"></i>' : '';
+
+                rowDiv.innerHTML = `
+                    <input type="hidden" name="item_id[]" class="row-item-id" value="${itemData.id || ''}">
+                    <input type="hidden" name="row_encoded_by[]" class="row-encoded-by" value="${encId}">
+                    <div class="subtable-row-num">${itemData.item_no || ''}</div>
+                    <div>
+                        <input type="text" name="serial_number[]" class="form-control mono row-sn" value="${escapeHtml(snVal)}" placeholder="Scan Serial Number">
+                    </div>
+                    <div>
+                        <input type="text" name="mac_address[]" class="form-control mono row-mac" value="${escapeHtml(macVal)}" placeholder="Scan MAC Address">
+                    </div>
+                    <div>
+                        <input type="text" name="row_model[]" class="form-control row-model" value="${escapeHtml(modelVal)}" placeholder="Model">
+                    </div>
+                    <div>
+                        <input type="text" name="row_brand[]" list="brandSuggestions" class="form-control row-brand" value="${escapeHtml(brandVal)}" placeholder="Brand">
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: center;">
+                        <span class="badge" style="background: #F1F5F9; color: #334155; font-size: 0.72rem; font-weight: 700; border: 1px solid #E2E8F0; width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; text-align: center;" title="Encoded by ${escapeHtml(encName)}">
+                            <i class="bi bi-person"></i> <span class="row-encoder-name">${escapeHtml(encName)}</span>
+                        </span>
+                    </div>
+                    <div class="row-status-indicator" style="display: flex; align-items: center; justify-content: center; font-size: 0.9rem;">${statusHtml}</div>
+                    <div style="display: flex; align-items: center; justify-content: center;">
+                        <button type="button" class="btn btn-outline btn-icon btn-remove-row" title="Delete Row" style="color: #DC2626; border-color: #FECACA;">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                `;
+
+                attachRowListeners(rowDiv);
+                return rowDiv;
+            }
+
+            // Real-time synchronization helper: upserts row from server item data without stealing user's cursor
+            function upsertRowFromItemData(itemData, isLocalScan = false) {
+                if (!itemData || !itemData.id) return;
+
+                let existingRow = container.querySelector(`.subtable-row[data-item-id="${itemData.id}"]`);
+
+                // If not found by id, check if a blank row with matching item_no exists
+                if (!existingRow && itemData.item_no) {
+                    const candidateRows = container.querySelectorAll('.subtable-row');
+                    for (let r of candidateRows) {
+                        const rowId = r.querySelector('.row-item-id')?.value;
+                        const rowSn = r.querySelector('.row-sn')?.value.trim();
+                        const rowMac = r.querySelector('.row-mac')?.value.trim();
+                        const rowItemNo = parseInt(r.getAttribute('data-item-no'), 10) || parseInt(r.querySelector('.subtable-row-num')?.textContent.trim(), 10);
+                        if (!rowId && !rowSn && !rowMac && rowItemNo === itemData.item_no) {
+                            existingRow = r;
+                            break;
+                        }
+                    }
+                }
+
+                if (existingRow) {
+                    existingRow.setAttribute('data-item-id', itemData.id);
+                    existingRow.setAttribute('data-item-no', itemData.item_no);
+                    const idInput = existingRow.querySelector('.row-item-id');
+                    if (idInput) idInput.value = itemData.id;
+
+                    const snInput = existingRow.querySelector('.row-sn');
+                    const macInput = existingRow.querySelector('.row-mac');
+                    const modelInput = existingRow.querySelector('.row-model');
+                    const brandInput = existingRow.querySelector('.row-brand');
+                    const encInput = existingRow.querySelector('.row-encoded-by');
+                    const encBadge = existingRow.querySelector('.row-encoder-name');
+                    const statusInd = existingRow.querySelector('.row-status-indicator');
+
+                    const isFocusedOnThisRow = (document.activeElement === snInput || document.activeElement === macInput);
+
+                    if (!isFocusedOnThisRow || isLocalScan) {
+                        if (snInput && itemData.serial_number !== undefined) snInput.value = itemData.serial_number || '';
+                        if (macInput && itemData.mac_address !== undefined) macInput.value = itemData.mac_address || '';
+                        if (modelInput && itemData.model) modelInput.value = itemData.model;
+                        if (brandInput && itemData.brand) brandInput.value = itemData.brand;
+                        if (encInput && itemData.encoded_by) encInput.value = itemData.encoded_by;
+                        if (encBadge && itemData.encoder_name) encBadge.textContent = itemData.encoder_name;
+
+                        if (statusInd) {
+                            if (itemData.serial_number) {
+                                statusInd.innerHTML = '<i class="bi bi-check-lg" style="color: #10B981; font-weight: 800;"></i>';
+                            } else {
+                                statusInd.innerHTML = '';
+                            }
+                        }
+
+                        if (isLocalScan) {
+                            existingRow.classList.add('flash-save-success');
+                            setTimeout(() => existingRow.classList.remove('flash-save-success'), 700);
+                        }
+                    }
+                } else {
+                    const newRow = createRowFromItem(itemData);
+                    const allRows = Array.from(container.querySelectorAll('.subtable-row'));
+                    let inserted = false;
+                    for (let r of allRows) {
+                        const rNo = parseInt(r.getAttribute('data-item-no'), 10) || parseInt(r.querySelector('.subtable-row-num')?.textContent.trim(), 10) || 0;
+                        if (rNo > itemData.item_no) {
+                            container.insertBefore(newRow, r);
+                            inserted = true;
+                            break;
+                        }
+                    }
+                    if (!inserted) {
+                        container.appendChild(newRow);
+                    }
+
+                    if (isLocalScan) {
+                        newRow.classList.add('flash-save-success');
+                        setTimeout(() => newRow.classList.remove('flash-save-success'), 700);
+                    }
+                }
+
+                if (itemData.model && !knownModels.has(itemData.model)) {
+                    knownModels.add(itemData.model);
+                    renderModelFolderTabs();
+                }
+
+                applyModelFilterToRows();
+            }
+
             // Client-side row addition
             function addBlankRows(quantity = 1, autoFocus = false) {
                 const currentRowsCount = container.querySelectorAll('.subtable-row').length;
@@ -1702,6 +2042,15 @@
                             delInput.name = 'deleted_item_ids[]';
                             delInput.value = itemIdVal;
                             document.getElementById('editIncomingForm').appendChild(delInput);
+
+                            // Realtime delete from database
+                            fetch(`${deleteItemBaseUrl}/${itemIdVal}`, {
+                                method: 'DELETE',
+                                headers: {
+                                    'X-CSRF-TOKEN': csrfToken,
+                                    'Accept': 'application/json'
+                                }
+                            }).catch(err => console.warn(err));
                         }
 
                         const allRows = container.querySelectorAll('.subtable-row');
@@ -1754,6 +2103,360 @@
                     addBlankRows(qty, true);
                 });
             });
+
+            // =========================================================
+            // DEDICATED REALTIME BARCODE SCANNER DOCK LOGIC (OPTION A + B)
+            // =========================================================
+
+            const btnResequenceUnits = document.getElementById('btnResequenceUnits');
+            const resequenceUrl = '{{ route('admin.incoming.resequence', $transmittal->id) }}';
+
+            function updateActivePresetButton(currentNo) {
+                const currentInt = parseInt(currentNo, 10) || 1;
+                document.querySelectorAll('.btn-range-preset').forEach(btn => {
+                    const r = parseInt(btn.getAttribute('data-range'), 10);
+                    if (currentInt >= r && currentInt < r + 100) {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            }
+
+            if (btnResequenceUnits) {
+                btnResequenceUnits.addEventListener('click', function() {
+                    Swal.fire({
+                        title: 'Auto-Arrange / Renumber 1..N',
+                        html: `Nais mo bang ayusin ang numero ng lahat ng na-scan na units upang maging <strong>1 hanggang kabuuang bilang nang tuloy-tuloy</strong>?<br><br><small style="color: #64748B;">Aalisin nito ang anumang bakanteng puwang (gaps) sa pagitan ng mga preset ranges upang maging malinis bago i-print o i-export.</small>`,
+                        icon: 'question',
+                        showCancelButton: true,
+                        confirmButtonText: '<i class="bi bi-sort-numeric-down"></i> Oo, I-arrange 1..N',
+                        confirmButtonColor: '#2563EB',
+                        cancelButtonText: 'Kanselahin',
+                        cancelButtonColor: '#64748B'
+                    }).then(res => {
+                        if (res.isConfirmed) {
+                            Swal.fire({
+                                title: 'Inaayos ang Numbering...',
+                                allowOutsideClick: false,
+                                didOpen: () => Swal.showLoading()
+                            });
+
+                            fetch(resequenceUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRF-TOKEN': csrfToken,
+                                    'Accept': 'application/json'
+                                }
+                            })
+                            .then(r => r.json())
+                            .then(data => {
+                                if (data.success) {
+                                    container.innerHTML = '';
+                                    pollRealtimeUpdates();
+                                    Swal.fire({
+                                        icon: 'success',
+                                        title: 'Naiayos na!',
+                                        text: data.message,
+                                        timer: 2500,
+                                        showConfirmButton: false
+                                    });
+                                } else {
+                                    Swal.fire('Error', data.message || 'Nabigong ayusin ang numbering.', 'error');
+                                }
+                            })
+                            .catch(err => {
+                                console.error('Resequence error:', err);
+                                Swal.fire('Error', 'Nabigong kumonekta sa server.', 'error');
+                            });
+                        }
+                    });
+                });
+            }
+
+            document.querySelectorAll('.btn-range-preset').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const rangeVal = parseInt(this.getAttribute('data-range'), 10) || 1;
+                    if (dockTargetItemNo) {
+                        dockTargetItemNo.value = rangeVal;
+                    }
+                    document.querySelectorAll('.btn-range-preset').forEach(b => b.classList.remove('active'));
+                    this.classList.add('active');
+                    if (dockSerialInput) dockSerialInput.focus();
+                });
+            });
+
+            if (dockTargetItemNo) {
+                dockTargetItemNo.addEventListener('input', function() {
+                    updateActivePresetButton(this.value);
+                });
+            }
+
+            function executeDockScan() {
+                if (isDockSaving) return;
+
+                const sn = dockSerialInput?.value.trim() || '';
+                const mac = dockMacInput?.value.trim() || '';
+                const targetItemNo = parseInt(dockTargetItemNo?.value, 10) || 1;
+
+                if (!sn) {
+                    if (dockSerialInput) {
+                        dockSerialInput.style.borderColor = '#EF4444';
+                        setTimeout(() => {
+                            if (dockSerialInput) dockSerialInput.style.borderColor = '#38BDF8';
+                        }, 800);
+                        dockSerialInput.focus();
+                    }
+                    return;
+                }
+
+                const currentModel = (activeModelFilter && activeModelFilter !== 'ALL')
+                    ? activeModelFilter
+                    : (headerModelInput?.value.trim() || '{{ $transmittal->model }}');
+                const currentBrand = headerBrandInput?.value.trim() || '{{ $transmittal->brand }}';
+
+                const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                const activeEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+
+                isDockSaving = true;
+
+                function doSendSave(allowDup = false) {
+                    fetch(saveItemUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            target_item_no: targetItemNo,
+                            serial_number: sn,
+                            mac_address: mac || null,
+                            model: currentModel,
+                            brand: currentBrand,
+                            encoded_by: activeEncId,
+                            allow_duplicate: allowDup
+                        })
+                    })
+                    .then(res => res.json())
+                    .then(data => {
+                        isDockSaving = false;
+
+                        if (data.is_duplicate && data.duplicate_info) {
+                            soundDuplicate();
+                            Swal.fire({
+                                icon: 'warning',
+                                title: '<span style="color: #DC2626; font-weight: 800;"><i class="bi bi-exclamation-triangle-fill"></i> DUPLICATE SERIAL DETECTED!</span>',
+                                html: `
+                                    <div style="text-align: left; font-size: 0.88rem;">
+                                        <div style="background: #FEF2F2; border: 1px solid #F87171; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px;">
+                                            <div style="font-weight: 800; color: #991B1B; font-size: 0.95rem;">Serial: <span class="mono">${escapeHtml(sn)}</span></div>
+                                            <div style="color: #7F1D1D; font-size: 0.82rem; margin-top: 4px;">
+                                                Existing na sa system sa ilalim ng <strong>Transmittal: ${escapeHtml(data.duplicate_info.transmittal_no)}</strong> (${escapeHtml(data.duplicate_info.company_name || 'N/A')}).
+                                            </div>
+                                        </div>
+                                        <div style="background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 8px 10px; margin-top: 10px; font-size: 0.8rem; color: #1E40AF;">
+                                            <i class="bi bi-info-circle-fill"></i> Nais mo ba itong i-save bilang <strong>Return Unit / Ikalawang Repair</strong>, o burahin ang scan?
+                                        </div>
+                                    </div>
+                                `,
+                                showCancelButton: true,
+                                confirmButtonText: '<i class="bi bi-arrow-repeat"></i> Payagan (Return Unit)',
+                                confirmButtonColor: '#2563EB',
+                                cancelButtonText: '<i class="bi bi-trash"></i> Burahin ang Scan (Clear)',
+                                cancelButtonColor: '#DC2626',
+                                allowOutsideClick: false
+                            }).then(res => {
+                                if (res.isConfirmed) {
+                                    isDockSaving = true;
+                                    doSendSave(true);
+                                } else {
+                                    if (dockSerialInput) {
+                                        dockSerialInput.value = '';
+                                        dockSerialInput.focus();
+                                    }
+                                }
+                            });
+                            return;
+                        }
+
+                        if (data.success && data.item) {
+                            soundSuccess();
+
+                            if (dockScanFlashIndicator) {
+                                dockScanFlashIndicator.style.display = 'inline';
+                                setTimeout(() => {
+                                    if (dockScanFlashIndicator) dockScanFlashIndicator.style.display = 'none';
+                                }, 1200);
+                            }
+
+                            personalSessionScans++;
+                            if (dockSessionCountText) {
+                                dockSessionCountText.textContent = `(${personalSessionScans} session)`;
+                            }
+                            if (dockPersonalCountText && data.my_scanned_count !== undefined) {
+                                dockPersonalCountText.textContent = data.my_scanned_count;
+                            }
+                            if (dockTotalCountText && data.transmittal?.total_quantity !== undefined) {
+                                dockTotalCountText.textContent = data.transmittal.total_quantity;
+                            }
+                            if (totalUnitsCount && data.transmittal?.total_quantity !== undefined) {
+                                totalUnitsCount.textContent = data.transmittal.total_quantity;
+                            }
+
+                            if (dockTargetItemNo && data.next_target_item_no) {
+                                dockTargetItemNo.value = data.next_target_item_no;
+                                updateActivePresetButton(data.next_target_item_no);
+                            }
+
+                            if (dockSerialInput) dockSerialInput.value = '';
+                            if (dockMacInput) dockMacInput.value = '';
+                            if (btnDockClearSerial) btnDockClearSerial.style.display = 'none';
+
+                            upsertRowFromItemData(data.item, true);
+                            updateRowNumbersAndCount();
+
+                            if (chkDockKeepFocus && chkDockKeepFocus.checked && dockSerialInput) {
+                                dockSerialInput.focus();
+                            }
+                        } else {
+                            soundError();
+                            alert(data.message || 'Error saving item.');
+                        }
+                    })
+                    .catch(err => {
+                        isDockSaving = false;
+                        console.error('Dock save error:', err);
+                        soundError();
+                    });
+                }
+
+                doSendSave(false);
+            }
+
+            if (dockSerialInput) {
+                dockSerialInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        const isSerialOnly = chkDockSerialOnly ? chkDockSerialOnly.checked : true;
+                        if (!isSerialOnly && dockMacInput) {
+                            dockMacInput.focus();
+                            dockMacInput.select();
+                        } else {
+                            executeDockScan();
+                        }
+                    }
+                });
+
+                dockSerialInput.addEventListener('input', function() {
+                    if (btnDockClearSerial) {
+                        btnDockClearSerial.style.display = this.value ? 'block' : 'none';
+                    }
+                });
+            }
+
+            if (dockMacInput) {
+                dockMacInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        executeDockScan();
+                    }
+                });
+            }
+
+            if (btnDockClearSerial) {
+                btnDockClearSerial.addEventListener('click', function() {
+                    if (dockSerialInput) {
+                        dockSerialInput.value = '';
+                        btnDockClearSerial.style.display = 'none';
+                        dockSerialInput.focus();
+                    }
+                });
+            }
+
+            if (btnDockInstantSave) {
+                btnDockInstantSave.addEventListener('click', function() {
+                    executeDockScan();
+                });
+            }
+
+            // Realtime Polling across all tabs
+            function pollRealtimeUpdates() {
+                if (isDockSaving || isSubmitting) return;
+
+                const activeEncoderSelect = document.getElementById('activeEncoderSelect');
+                const activeEncId = activeEncoderSelect?.value || '{{ auth()->id() }}';
+
+                fetch(`${getItemsUrl}?encoder_id=${encodeURIComponent(activeEncId)}`, {
+                    headers: { 'Accept': 'application/json' }
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.success) return;
+
+                    if (dockSyncStatusBadge) {
+                        dockSyncStatusBadge.style.color = '#38BDF8';
+                        dockSyncStatusBadge.style.borderColor = 'rgba(255,255,255,0.2)';
+                    }
+                    if (dockSyncStatusText) {
+                        dockSyncStatusText.textContent = 'REALTIME: LIVE';
+                    }
+
+                    if (data.transmittal?.total_quantity !== undefined) {
+                        if (dockTotalCountText) dockTotalCountText.textContent = data.transmittal.total_quantity;
+                        if (totalUnitsCount) totalUnitsCount.textContent = data.transmittal.total_quantity;
+                    }
+
+                    if (data.my_scanned_count !== undefined && dockPersonalCountText) {
+                        dockPersonalCountText.textContent = data.my_scanned_count;
+                    }
+
+                    if (Array.isArray(data.items)) {
+                        data.items.forEach(it => {
+                            upsertRowFromItemData(it, false);
+                        });
+                        updateRowNumbersAndCount();
+                    }
+                })
+                .catch(() => {
+                    if (dockSyncStatusBadge) {
+                        dockSyncStatusBadge.style.color = '#F59E0B';
+                        dockSyncStatusBadge.style.borderColor = '#F59E0B';
+                    }
+                    if (dockSyncStatusText) {
+                        dockSyncStatusText.textContent = 'RECONNECTING...';
+                    }
+                });
+            }
+
+            // Start polling every 1800ms
+            const realtimePollingInterval = setInterval(pollRealtimeUpdates, 1800);
+
+            // Re-poll immediately when active encoder changes
+            const activeEncoderSelectEl = document.getElementById('activeEncoderSelect');
+            if (activeEncoderSelectEl) {
+                activeEncoderSelectEl.addEventListener('change', function() {
+                    pollRealtimeUpdates();
+                });
+            }
+
+            // Keep scanner input focused when auto-keep-focus is enabled
+            document.addEventListener('click', function(e) {
+                if (!chkDockKeepFocus || !chkDockKeepFocus.checked) return;
+                const target = e.target;
+                const isFormInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable || target.closest('.swal2-container') || target.closest('.modal') || target.closest('.lookup-modal');
+                if (!isFormInput && dockSerialInput) {
+                    dockSerialInput.focus();
+                }
+            });
+
+            // Initial UI sync
+            updateDockActiveModelInfo();
+            pollRealtimeUpdates();
+            if (dockSerialInput) {
+                setTimeout(() => dockSerialInput.focus(), 300);
+            }
 
             // Quick Serial Lookup Tool
             window.openInspectorFor = function(serial) {
